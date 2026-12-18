@@ -1,0 +1,292 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#101827">
+<title>OrderDesk</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#172033;font-family:Arial,sans-serif}
+header{background:#101827;color:white;padding:22px 18px}
+header h1{margin:0;font-size:25px}
+header p{color:#aab5c5;font-size:13px}
+main{max-width:850px;margin:auto;padding:18px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:white;border-radius:13px;padding:17px;box-shadow:0 2px 10px #15213b0b}
+.card small{color:#68758a}
+.card h2{margin:9px 0 0;font-size:25px}
+h3{margin-top:25px}
+button{border:0;border-radius:9px;padding:12px 15px;background:#176b50;color:white;font-weight:bold;cursor:pointer}
+button.secondary{background:#e7eee9;color:#176b50}
+button.danger{background:#fff0f0;color:#b42318}
+input,select,textarea{width:100%;padding:13px;border:1px solid #dce1e9;border-radius:9px;margin:6px 0 14px;font-size:15px;background:white}
+label{font-size:13px;font-weight:bold}
+.form{background:white;padding:17px;border-radius:13px;margin-top:15px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.order{background:white;border-radius:12px;padding:15px;margin:12px 0;box-shadow:0 2px 9px #15213b0b}
+.order strong{font-size:16px}
+.order p{font-size:13px;color:#647086;margin:8px 0}
+.tag{font-size:11px;background:#e9f5ed;color:#176b50;padding:5px 8px;border-radius:20px}
+nav{display:flex;gap:8px;margin:15px 0}
+nav button{flex:1;padding:12px 5px;background:#e5eaf1;color:#263449}
+nav button.active{background:#176b50;color:white}
+.hidden{display:none}
+.notice{font-size:12px;color:#667085;margin:15px 0}
+@media(min-width:600px){.stats{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+
+<body>
+<header>
+<h1>OrderDesk</h1>
+<p>Manage orders. Track payments. Grow your business.</p>
+</header>
+
+<main>
+<nav>
+<button class="active" onclick="showPage('dashboard',this)">Home</button>
+<button onclick="showPage('orders',this)">Orders</button>
+<button onclick="showPage('add',this)">+ Add</button>
+</nav>
+
+<section id="dashboard">
+<h3>Business overview</h3>
+<div class="stats">
+<div class="card"><small>Total orders</small><h2 id="total">0</h2></div>
+<div class="card"><small>Pending orders</small><h2 id="pending">0</h2></div>
+<div class="card"><small>Delivered</small><h2 id="delivered">0</h2></div>
+<div class="card"><small>Recorded value</small><h2 id="revenue">₹0</h2></div>
+</div>
+<h3>Recent orders</h3>
+<div id="recent"></div>
+</section>
+
+<section id="orders" class="hidden">
+<h3>All orders</h3>
+<input id="search" placeholder="Search customer or product..." oninput="renderOrders()">
+<div id="orderList"></div>
+</section>
+
+<section id="add" class="hidden">
+<h3>Add new order</h3>
+<form class="form" id="orderForm">
+<label>Customer name</label>
+<input id="customer" required placeholder="Customer name">
+
+<label>Phone number (optional)</label>
+<input id="phone" type="tel" placeholder="Phone number">
+
+<label>Product name</label>
+<input id="product" required placeholder="Product name">
+
+<label>Quantity</label>
+<input id="quantity" type="number" min="1" value="1" required>
+
+<label>Unit price (₹)</label>
+<input id="price" type="number" min="0" step="0.01" required placeholder="500">
+
+<label>Order source</label>
+<select id="source">
+<option>WhatsApp</option>
+<option>Instagram</option>
+<option>Phone</option>
+<option>Walk-in</option>
+</select>
+
+<label>Delivery date</label>
+<input id="date" type="date">
+
+<label>Payment status</label>
+<select id="payment">
+<option>Unpaid</option>
+<option>Partially paid</option>
+<option>Paid</option>
+</select>
+
+<label>Order status</label>
+<select id="status">
+<option>Pending</option>
+<option>Confirmed</option>
+<option>Processing</option>
+<option>Delivered</option>
+<option>Cancelled</option>
+</select>
+
+<label>Notes</label>
+<textarea id="notes" placeholder="Additional information"></textarea>
+
+<button type="submit" style="width:100%">Save order</button>
+</form>
+</section>
+
+<p class="notice">Prototype: Your orders are stored only in this browser. They are not cloud-synchronized.</p>
+<div class="actions">
+<button class="secondary" onclick="exportData()">Export backup</button>
+<button class="secondary" onclick="addSample()">Add sample data</button>
+<button class="danger" onclick="clearData()">Clear all data</button>
+</div>
+</main>
+
+<script>
+let orders=JSON.parse(localStorage.getItem("orderdesk_orders")||"[]");
+let editingId=null;
+
+function save(){
+localStorage.setItem("orderdesk_orders",JSON.stringify(orders));
+render();
+}
+
+function money(n){
+return "₹"+Number(n).toLocaleString("en-IN",{maximumFractionDigits:2});
+}
+
+function showPage(id,btn){
+["dashboard","orders","add"].forEach(p=>{
+document.getElementById(p).classList.toggle("hidden",p!==id);
+});
+document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+btn.classList.add("active");
+if(id==="add" && editingId===null){
+document.getElementById("orderForm").reset();
+}
+if(id==="orders")renderOrders();
+}
+
+function render(){
+document.getElementById("total").textContent=orders.length;
+document.getElementById("pending").textContent=orders.filter(o=>["Pending","Confirmed","Processing"].includes(o.status)).length;
+document.getElementById("delivered").textContent=orders.filter(o=>o.status==="Delivered").length;
+
+let revenue=orders.filter(o=>o.status!=="Cancelled").reduce((s,o)=>s+o.quantity*o.price,0);
+document.getElementById("revenue").textContent=money(revenue);
+
+document.getElementById("recent").innerHTML=orders.slice(-3).reverse().map(o=>`
+<div class="order"><strong>${safe(o.customer)}</strong>
+<p>${safe(o.product)} · ${o.quantity} × ${money(o.price)}</p>
+<span class="tag">${safe(o.status)}</span></div>
+`).join("")||"<p>No orders yet. Add your first order!</p>";
+
+renderOrders();
+}
+
+function safe(value){
+return String(value??"").replace(/[&<>"']/g,c=>({
+"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[c]));
+}
+
+function renderOrders(){
+let q=(document.getElementById("search")?.value||"").toLowerCase();
+let list=orders.filter(o=>(o.customer+" "+o.product).toLowerCase().includes(q));
+document.getElementById("orderList").innerHTML=list.slice().reverse().map(o=>`
+<div class="order">
+<strong>${safe(o.customer)}</strong>
+<p>${safe(o.product)} · Quantity: ${o.quantity}</p>
+<p>Total: <b>${money(o.quantity*o.price)}</b></p>
+<p>Source: ${safe(o.source)} · Payment: ${safe(o.payment)}</p>
+<select onchange="changeStatus('${o.id}',this.value)">
+${["Pending","Confirmed","Processing","Delivered","Cancelled"].map(s=>`<option ${o.status===s?"selected":""}>${s}</option>`).join("")}
+</select>
+<div class="actions">
+<button class="secondary" onclick="editOrder('${o.id}')">Edit</button>
+<button class="secondary" onclick="shareOrder('${o.id}')">Share</button>
+<button class="danger" onclick="deleteOrder('${o.id}')">Delete</button>
+</div>
+</div>`).join("")||"<p>No matching orders.</p>";
+}
+
+document.getElementById("orderForm").addEventListener("submit",function(e){
+e.preventDefault();
+let quantity=Number(document.getElementById("quantity").value);
+let price=Number(document.getElementById("price").value);
+if(quantity<1||price<0||!Number.isFinite(price)){
+alert("Please enter valid quantity and price.");
+return;
+}
+let data={
+id:editingId||String(Date.now()),
+customer:document.getElementById("customer").value.trim(),
+phone:document.getElementById("phone").value.trim(),
+product:document.getElementById("product").value.trim(),
+quantity,price,
+source:document.getElementById("source").value,
+date:document.getElementById("date").value,
+payment:document.getElementById("payment").value,
+status:document.getElementById("status").value,
+notes:document.getElementById("notes").value.trim()
+};
+if(!data.customer||!data.product){alert("Enter customer and product.");return;}
+if(editingId){
+orders=orders.map(o=>o.id===editingId?data:o);
+}else orders.push(data);
+editingId=null;
+save();
+this.reset();
+showPage("dashboard",document.querySelector("nav button"));
+alert("Order saved successfully!");
+});
+
+function changeStatus(id,status){
+orders=orders.map(o=>o.id===id?{...o,status}:o);
+save();
+}
+
+function editOrder(id){
+let o=orders.find(x=>x.id===id);
+if(!o)return;
+editingId=id;
+Object.keys(o).forEach(k=>{
+let el=document.getElementById(k);
+if(el)el.value=o[k];
+});
+showPage("add",document.querySelectorAll("nav button")[2]);
+}
+
+function deleteOrder(id){
+if(confirm("Delete this order?")){
+orders=orders.filter(o=>o.id!==id);
+save();
+}
+}
+
+function shareOrder(id){
+let o=orders.find(x=>x.id===id);
+let msg=`OrderDesk Order\nCustomer: ${o.customer}\nProduct: ${o.product}\nQuantity: ${o.quantity}\nTotal: ${money(o.quantity*o.price)}\nStatus: ${o.status}`;
+if(navigator.share){
+navigator.share({text:msg}).catch(()=>{});
+}else if(navigator.clipboard){
+navigator.clipboard.writeText(msg).then(()=>alert("Order summary copied."));
+}else alert(msg);
+}
+
+function exportData(){
+let blob=new Blob([JSON.stringify(orders,null,2)],{type:"application/json"});
+let a=document.createElement("a");
+a.href=URL.createObjectURL(blob);
+a.download="orderdesk-backup.json";
+a.click();
+URL.revokeObjectURL(a.href);
+}
+
+function addSample(){
+if(orders.length){alert("Sample data can only be added to an empty account.");return;}
+orders=[
+{id:"sample1",customer:"Rahul",phone:"",product:"T-shirt",quantity:2,price:500,source:"WhatsApp",date:"",payment:"Unpaid",status:"Pending",notes:""},
+{id:"sample2",customer:"Priya",phone:"",product:"Shoes",quantity:1,price:1200,source:"Instagram",date:"",payment:"Paid",status:"Delivered",notes:""}
+];
+save();
+}
+
+function clearData(){
+if(confirm("Permanently clear all orders stored in this browser?")){
+orders=[];
+save();
+}
+}
+render();
+</script>
+</body>
+</html>
